@@ -108,6 +108,11 @@ struct NTFSDarwinApp: App {
 private struct VolumePanel: View {
     @ObservedObject var monitor: VolumeMonitor
     private let timer = Timer.publish(every: 2, on: .main, in: .common).autoconnect()
+    private let hasExtensionProfile = FileManager.default.fileExists(
+        atPath: Bundle.main.bundleURL.appendingPathComponent(
+            "Contents/Extensions/NTFSExtension.appex/Contents/embedded.provisionprofile"
+        ).path
+    )
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -123,9 +128,11 @@ private struct VolumePanel: View {
             }
             if monitor.volumes.isEmpty {
                 Label("没有已挂载的 NTFS 卷", systemImage: "externaldrive.badge.xmark")
-                Text("启用文件系统扩展后，请安全弹出并重新连接测试盘。")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
+                if hasExtensionProfile {
+                    Text("启用文件系统扩展后，请安全弹出并重新连接测试盘。")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
@@ -139,11 +146,19 @@ private struct VolumePanel: View {
             if let error = monitor.error {
                 Text(error).font(.callout).foregroundStyle(.red)
             }
+            if !hasExtensionProfile {
+                Label("当前构建缺少 FSKit 签名描述文件。安装已签名版后才能启用 NTFS-Darwin 扩展。",
+                      systemImage: "info.circle")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
             Divider()
             HStack {
-                Button("扩展设置", systemImage: "gearshape") {
-                    if let url = URL(string: "x-apple.systempreferences:com.apple.LoginItems-Settings.extension") {
-                        NSWorkspace.shared.open(url)
+                if hasExtensionProfile {
+                    Button("扩展设置", systemImage: "gearshape") {
+                        if let url = URL(string: "x-apple.systempreferences:com.apple.LoginItems-Settings.extension") {
+                            NSWorkspace.shared.open(url)
+                        }
                     }
                 }
                 Spacer()
