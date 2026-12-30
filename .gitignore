@@ -1,0 +1,8 @@
+/build/
+/ThirdParty/
+/Tests/bridge/build/
+/NTFSDarwin.xcodeproj/
+.DS_Store
+*.provisionprofile
+*.mobileprovision
+*.p12
