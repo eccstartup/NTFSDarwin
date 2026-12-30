@@ -55,6 +55,8 @@ targets:
       - path: App
         includes:
           - "**/*.swift"
+      - path: App/Resources/AppIcon.icns
+        buildPhase: resources
     dependencies:
       - target: NTFSExtension
         embed: true

@@ -111,7 +111,16 @@ private struct VolumePanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("NTFS-Darwin").font(.headline)
+            HStack(spacing: 8) {
+                if let icon = NSApplication.shared.applicationIconImage {
+                    Image(nsImage: icon)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 28, height: 28)
+                        .accessibilityHidden(true)
+                }
+                Text("NTFS-Darwin").font(.headline)
+            }
             if monitor.volumes.isEmpty {
                 Label("没有已挂载的 NTFS 卷", systemImage: "externaldrive.badge.xmark")
                 Text("启用文件系统扩展后，请安全弹出并重新连接测试盘。")

@@ -33,6 +33,8 @@ trap 'rm -rf "$stage"' EXIT
 app="$stage/NTFS-Darwin.app"
 extension="$app/Contents/Extensions/NTFSExtension.appex"
 mkdir -p "$app/Contents/MacOS" "$extension/Contents/MacOS"
+mkdir -p "$app/Contents/Resources"
+cp App/Resources/AppIcon.icns "$app/Contents/Resources/"
 sdk="$(xcrun --sdk macosx --show-sdk-path)"
 swift_flags=(-swift-version 6 -parse-as-library -target "$target" -sdk "$sdk"
     -module-cache-path "$PWD/build/module-cache")

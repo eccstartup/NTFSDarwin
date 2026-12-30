@@ -3,7 +3,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 app="build/Preview/NTFS-Darwin.app"
-mkdir -p "$app/Contents/MacOS" build/module-cache
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" build/module-cache
+cp App/Resources/AppIcon.icns "$app/Contents/Resources/"
 xcrun swiftc -swift-version 6 -parse-as-library -target arm64-apple-macosx26.0 \
     -sdk "$(xcrun --show-sdk-path)" -module-cache-path build/module-cache \
     App/NTFSDarwinApp.swift -o "$app/Contents/MacOS/NTFSDarwin"
