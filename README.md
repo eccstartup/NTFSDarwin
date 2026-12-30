@@ -4,6 +4,16 @@ NTFS-Darwin 是面向 Apple Silicon 和 macOS 26 的开源 NTFS 读写原型。�
 
 macOS 将挂载显示为网络卷。已在 macOS 26.7.3 arm64 上用 Finder 将测试文件写入 NTFS 镜像并读回，卸载后用 `ntfscat` 验证数据持久化。物理 USB 分区的完整流程仍待验证。
 
+## 下载与安装
+
+**[下载 v0.1.0 DMG](https://github.com/eccstartup/NTFSDarwin/releases/download/v0.1.0/NTFS-Darwin-v0.1.0-macos-arm64.dmg)**，适用于 **Apple Silicon 和 macOS 26**。[发布页](https://github.com/eccstartup/NTFSDarwin/releases/tag/v0.1.0)也提供 ZIP、SHA-256 校验值和对应源码。
+
+1. 打开 DMG，将 **NTFS-Darwin.app** 拖入「应用程序」。
+2. 从「应用程序」打开 NTFS-Darwin，点击菜单栏的硬盘图标。
+3. 接上有备份的 NTFS 移动硬盘，点击「读写挂载」，按系统提示完成管理员授权。挂载后选择「在 Finder 中打开」。
+
+这是未经 Apple 公证的预发布版。镜像读写已验证，实体移动硬盘的挂载和授权流程仍待实测。
+
 ## 构建并使用本机 NFS 版
 
 使用 macOS 26 的 Command Line Tools、Git 和 pkg-config。
