@@ -1,0 +1,18 @@
+--- src/ntfs-3g.c
++++ src/ntfs-3g.c
+@@ -604 +604 @@
+-	crtime->tv_sec = sle64_to_cpu(ni->creation_time);
++	*crtime = ntfs2timespec(ni->creation_time);
+@@ -626 +626,2 @@
+-		ni->creation_time = cpu_to_sle64(tv->tv_sec);
++		ni->creation_time = timespec2ntfs(*tv);
++		NInoSetDirty(ni);
+@@ -668 +669,2 @@
+-		ni->last_mft_change_time = cpu_to_sle64(tv->tv_sec);
++		ni->last_mft_change_time = timespec2ntfs(*tv);
++		NInoSetDirty(ni);
+@@ -4031,3 +4033 @@
+-	else
+-		if (!ctx->hiberfile)
+-			flags |= NTFS_MNT_MAY_RDONLY;
++	/* An explicit write mount must fail rather than silently downgrade. */

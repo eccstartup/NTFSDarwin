@@ -1,0 +1,12 @@
+--- src/fuse_lib.c
++++ src/fuse_lib.c
+@@ -109,0 +110 @@
++	int		unix_only;
+@@ -568,0 +570 @@
++	ch->unix_only = tr && strcmp(tr, "unix") == 0;
+@@ -572 +574 @@
+-	    (chan_listen_unix(ch) && chan_listen_tcp(ch))) {
++	    (chan_listen_unix(ch) && (ch->unix_only || chan_listen_tcp(ch)))) {
+@@ -911 +913 @@
+-		if (!ch->is_unix || ch->want_tcp || f->mount_failed_hung)
++		if (!ch->is_unix || ch->want_tcp || ch->unix_only || f->mount_failed_hung)

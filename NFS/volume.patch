@@ -1,0 +1,9 @@
+--- libntfs-3g/volume.c
++++ libntfs-3g/volume.c
+@@ -1286,0 +1287,6 @@
++		/* NTFS-Darwin: disallow writes to a volume marked dirty. */
++		if (vol->flags & VOLUME_IS_DIRTY) {
++			ntfs_log_error("NTFS is marked dirty; check the disk in Windows.\n");
++			errno = EPERM;
++			goto error_exit;
++		}

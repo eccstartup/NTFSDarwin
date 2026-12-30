@@ -15,7 +15,11 @@ private struct Volume: Identifiable {
 
     var id: String { path }
     var name: String { FileManager.default.displayName(atPath: path) }
-    var usesDarwin: Bool { fileSystem == "ntfsdarwin" }
+    var usesLocalNFS: Bool {
+        fileSystem == "nfs" && device.hasPrefix("<") &&
+            device.contains("/openmacfuse.") && device.contains("/s>:/NTFS-Darwin-")
+    }
+    var usesDarwin: Bool { fileSystem == "ntfsdarwin" || usesLocalNFS }
     var usedFraction: Double { total == 0 ? 0 : Double(total - min(total, available)) / Double(total) }
 }
 
@@ -36,9 +40,8 @@ private final class VolumeMonitor: ObservableObject {
         guard let entries, count > 0 else { return }
         volumes = UnsafeBufferPointer(start: entries, count: count).compactMap { entry in
             let fileSystem = Self.string(from: entry.f_fstypename)
-            guard fileSystem.lowercased().contains("ntfs") else { return nil }
             let size = UInt64(entry.f_bsize)
-            return Volume(
+            let volume = Volume(
                 device: Self.string(from: entry.f_mntfromname),
                 path: Self.string(from: entry.f_mntonname),
                 fileSystem: fileSystem,
@@ -46,6 +49,7 @@ private final class VolumeMonitor: ObservableObject {
                 total: entry.f_blocks.multipliedReportingOverflow(by: size).partialValue,
                 available: entry.f_bavail.multipliedReportingOverflow(by: size).partialValue
             )
+            return fileSystem.lowercased().contains("ntfs") || volume.usesLocalNFS ? volume : nil
         }.sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
     }
 
@@ -108,6 +112,7 @@ struct NTFSDarwinApp: App {
 private struct VolumePanel: View {
     @ObservedObject var monitor: VolumeMonitor
     private let timer = Timer.publish(every: 2, on: .main, in: .common).autoconnect()
+    private let nfsMountTool = Bundle.main.url(forResource: "NTFS-Darwin", withExtension: "command")
     private let hasExtensionProfile = FileManager.default.fileExists(
         atPath: Bundle.main.bundleURL.appendingPathComponent(
             "Contents/Extensions/NTFSExtension.appex/Contents/embedded.provisionprofile"
@@ -128,7 +133,11 @@ private struct VolumePanel: View {
             }
             if monitor.volumes.isEmpty {
                 Label("没有已挂载的 NTFS 卷", systemImage: "externaldrive.badge.xmark")
-                if hasExtensionProfile {
+                if nfsMountTool != nil {
+                    Text("连接 NTFS 移动硬盘后，选择「挂载或卸载」。")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                } else if hasExtensionProfile {
                     Text("启用文件系统扩展后，请安全弹出并重新连接测试盘。")
                         .font(.callout)
                         .foregroundStyle(.secondary)
@@ -146,7 +155,7 @@ private struct VolumePanel: View {
             if let error = monitor.error {
                 Text(error).font(.callout).foregroundStyle(.red)
             }
-            if !hasExtensionProfile {
+            if nfsMountTool == nil && !hasExtensionProfile {
                 Label("当前构建缺少 FSKit 签名描述文件。安装已签名版后才能启用 NTFS-Darwin 扩展。",
                       systemImage: "info.circle")
                     .font(.callout)
@@ -154,7 +163,13 @@ private struct VolumePanel: View {
             }
             Divider()
             HStack {
-                if hasExtensionProfile {
+                if let nfsMountTool {
+                    Button("挂载或卸载", systemImage: "externaldrive") {
+                        if !NSWorkspace.shared.open(nfsMountTool) {
+                            monitor.error = "无法打开终端挂载工具。"
+                        }
+                    }
+                } else if hasExtensionProfile {
                     Button("扩展设置", systemImage: "gearshape") {
                         if let url = URL(string: "x-apple.systempreferences:com.apple.LoginItems-Settings.extension") {
                             NSWorkspace.shared.open(url)
@@ -176,7 +191,7 @@ private struct VolumePanel: View {
             Label(volume.name, systemImage: "externaldrive")
                 .font(.headline)
                 .lineLimit(1)
-            Text("\(volume.readOnly ? "只读" : "可读写") · \(volume.usesDarwin ? "NTFS-Darwin" : volume.fileSystem)")
+            Text("\(volume.readOnly ? "只读" : "可读写") · \(volume.usesLocalNFS ? "本机 NFS" : volume.usesDarwin ? "NTFS-Darwin" : volume.fileSystem)")
                 .font(.caption)
                 .foregroundStyle(.secondary)
             if volume.total > 0 {
@@ -186,10 +201,12 @@ private struct VolumePanel: View {
             HStack {
                 Button("在 Finder 中打开") { monitor.reveal(volume) }
                 Spacer()
-                Button(monitor.unmounting == volume.id ? "正在卸载…" : "卸载卷") {
-                    monitor.unmount(volume)
+                if !volume.usesLocalNFS {
+                    Button(monitor.unmounting == volume.id ? "正在卸载…" : "卸载卷") {
+                        monitor.unmount(volume)
+                    }
+                    .disabled(monitor.unmounting != nil)
                 }
-                .disabled(monitor.unmounting != nil)
             }
         }
     }

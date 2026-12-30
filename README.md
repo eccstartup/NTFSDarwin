@@ -1,8 +1,24 @@
 # NTFS-Darwin
 
-NTFS-Darwin 是面向 Apple Silicon 和 macOS 26 的开源 NTFS 读写原型。菜单栏显示已挂载的 NTFS 卷、读写状态和文件系统类型，可以在 Finder 中打开或卸载卷。FSKit 扩展在用户态运行，通过 libntfs-3g 读写底层数据，无需安装内核扩展或降低启动安全性。
+NTFS-Darwin 是面向 Apple Silicon 和 macOS 26 的开源 NTFS 读写原型。主版本把 libntfs-3g 与 OpenMacFUSE 静态链接，通过本机 Unix socket 和系统自带的 NFS 客户端在 Finder 中呈现读写卷。它无需 Apple 开发证书、FSKit 描述文件或内核扩展，也无需在系统设置中启用扩展。访问外接物理分区时会通过终端请求管理员授权。App 自身使用本机临时签名。
 
-扩展会尝试将干净且设备可写的 NTFS 卷挂载为读写。检测到脏卷、Windows 休眠或无法确认元数据状态时，扩展限制写入。若不能安全读取，系统可能拒绝挂载。应用未启用格式化和修复。当前版本已在磁盘镜像上通过 C 桥接测试，FSKit 扩展加载和 USB 真盘的 Finder 读写仍待验证。
+macOS 将挂载显示为网络卷。已在 macOS 26.7.3 arm64 上用 Finder 将测试文件写入 NTFS 镜像并读回，卸载后用 `ntfscat` 验证数据持久化。物理 USB 分区的完整流程仍待验证。
+
+## 构建并使用本机 NFS 版
+
+使用 macOS 26 的 Command Line Tools、Git 和 pkg-config。
+
+```sh
+scripts/build-libntfs3g.sh
+scripts/build-nfs-app.sh
+scripts/test-nfs.sh
+```
+
+将 `build/NFSApp/NTFS-Darwin.app` 放到个人应用程序目录并打开。插上有备份的 NTFS 移动硬盘，从菜单栏选择「挂载或卸载」。在终端选择 `m` 并输入外接 NTFS 分区标识，再按提示输入管理员密码。挂载完成后，从菜单栏选择「在 Finder 中打开」。卸载时关闭正在使用该卷的文件，选择同一个菜单项，输入 `u` 和原分区标识。等待原挂载窗口报告驱动已关闭，再弹出设备。
+
+读写挂载会先正常卸载原卷，并由 NTFS 驱动尝试独占原始分区。遇到脏卷、休眠或需恢复的日志时拒绝写入。程序不会自动修复、重新格式化或强制卸载。Finder 的 AppleDouble 元数据可能在 NTFS 上留下 `._` 文件。POSIX 权限由挂载参数呈现，文件拷贝无需把 macOS 的权限位写入 Windows ACL。
+
+[OpenMacFUSE 项目和限制](https://github.com/ntfstool/openmacfuse)
 
 ## 预览菜单栏
 
@@ -15,7 +31,7 @@ open build/Preview/NTFS-Darwin.app
 
 预览会显示由 macOS 或现有驱动挂载的卷。菜单栏显示 **NTFS-Darwin** 文件系统名称时，才表示对应卷由本项目的扩展提供。**卸载卷**使用系统的普通卸载，对忙碌卷会报错。若要拔除实体设备，请通过 Finder 或磁盘工具弹出整块设备。
 
-## 使用命令行构建完整 App
+## 可选的 FSKit 版
 
 使用 macOS 26 的 Command Line Tools 和 pkg-config 即可编译与打包宿主及扩展。
 
@@ -37,7 +53,7 @@ scripts/build-app.sh
 
 输出为 `build/Signed/NTFS-Darwin.app`。此脚本面向本机开发测试。
 
-## 使用 Xcode 构建
+### 使用 Xcode 构建 FSKit 版
 
 也可以通过 Xcode 26、XcodeGen 和 pkg-config 构建，并在 Xcode 中管理开发签名。
 
@@ -51,7 +67,7 @@ open NTFSDarwin.xcodeproj
 1. 在 Xcode 为宿主和扩展选择开发者 Team。使用自己可注册的 Bundle ID，扩展 ID 需位于宿主 ID 的命名空间下。为扩展开启 FSKit Module capability，并使用包含 `com.apple.developer.fskit.fsmodule` 的描述文件签名。
 2. 构建 `NTFSDarwin` scheme。
 
-## 启用扩展并测试真盘
+### 启用 FSKit 扩展并测试真盘
 
 1. 将签名后的 App 放入“应用程序”并打开。
 2. 进入系统设置 → 通用 → 登录项与扩展，启用 NTFS-Darwin 文件系统扩展。安全弹出后重新连接可清空的 NTFS 测试盘。
@@ -60,7 +76,7 @@ open NTFSDarwin.xcodeproj
 
 [Apple FSKit 文档](https://developer.apple.com/documentation/fskit) · [FSKit Module 权限](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.developer.fskit.fsmodule)
 
-## 镜像测试
+### FSKit 桥接镜像测试
 
 ```sh
 scripts/build-libntfs3g.sh
@@ -71,6 +87,6 @@ scripts/check.sh
 
 ## 许可与来源
 
-本项目采用 GPL-2.0-or-later。FSKit 扩展、C 桥接、依赖构建脚本和桥接测试基于 Vahid Zekic 的 ntfs4mac，保留其版权声明和许可。构建脚本下载并校验 Tuxera 的 NTFS-3G 2022.10.3 源码归档，libntfs-3g 静态链接进扩展。如果分发二进制，须按 GPL 随附对应源码或使用许可认可的提供方式。
+本项目采用 GPL-2.0-or-later。NFS 驱动由 NTFS-3G 2022.10.3 的 FUSE 2.x 前端、libntfs-3g 和 MIT 授权的 OpenMacFUSE 组成。构建脚本固定了 OpenMacFUSE 提交，并将许可证和版权声明放入应用包。可选的 FSKit 扩展、C 桥接、依赖构建脚本和桥接测试基于 Vahid Zekic 的 ntfs4mac。如果分发二进制，须按 GPL 随附对应源码或使用许可认可的提供方式。
 
 [LICENSE](LICENSE) · [ntfs4mac 基础提交](https://github.com/vahidzekic/ntfs4mac/tree/dfadec7b4694f89c2e32c6a4be8b856349413e9f) · [NTFS-3G](https://github.com/tuxera/ntfs-3g)
