@@ -1,6 +1,6 @@
 # NTFS-Darwin
 
-NTFS-Darwin 是面向 Apple Silicon 和 macOS 26 的开源 NTFS 读写原型。主版本把 libntfs-3g 与 OpenMacFUSE 静态链接，通过本机 Unix socket 和系统自带的 NFS 客户端在 Finder 中呈现读写卷。它无需 Apple 开发证书、FSKit 描述文件或内核扩展，也无需在系统设置中启用扩展。访问外接物理分区时会通过终端请求管理员授权。App 自身使用本机临时签名。
+NTFS-Darwin 是面向 Apple Silicon 和 macOS 26 的开源 NTFS 读写原型。主版本把 libntfs-3g 与 OpenMacFUSE 静态链接，通过本机 Unix socket 和系统自带的 NFS 客户端在 Finder 中呈现读写卷。它无需 Apple 开发证书、FSKit 描述文件或内核扩展，也无需在系统设置中启用扩展。访问外接物理分区时会显示 macOS 管理员授权窗口。App 自身使用本机临时签名。
 
 macOS 将挂载显示为网络卷。已在 macOS 26.7.3 arm64 上用 Finder 将测试文件写入 NTFS 镜像并读回，卸载后用 `ntfscat` 验证数据持久化。物理 USB 分区的完整流程仍待验证。
 
@@ -14,7 +14,9 @@ scripts/build-nfs-app.sh
 scripts/test-nfs.sh
 ```
 
-将 `build/NFSApp/NTFS-Darwin.app` 放到个人应用程序目录并打开。插上有备份的 NTFS 移动硬盘，从菜单栏选择「挂载或卸载」。在终端选择 `m` 并输入外接 NTFS 分区标识，再按提示输入管理员密码。挂载完成后，从菜单栏选择「在 Finder 中打开」。卸载时关闭正在使用该卷的文件，选择同一个菜单项，输入 `u` 和原分区标识。等待原挂载窗口报告驱动已关闭，再弹出设备。
+将 `build/NFSApp/NTFS-Darwin.app` 放到个人应用程序目录并打开。插上有备份的 NTFS 移动硬盘，点击菜单栏中的硬盘图标，在对应的卷旁选择「读写挂载」，并完成 macOS 管理员授权。挂载后可选择「在 Finder 中打开」。拔盘前请先关闭正在使用该卷的文件，在菜单栏选择「卸载卷」，待卷消失后再通过系统弹出移动盘。
+
+当前原型通过 macOS Authorization Services 的旧版单次授权接口运行 App 内置的挂载工具。它不会安装常驻特权服务，也不会读取用户的管理员密码。未来的 macOS 版本可能移除此接口。
 
 读写挂载会先正常卸载原卷，并由 NTFS 驱动尝试独占原始分区。遇到脏卷、休眠或需恢复的日志时拒绝写入。程序不会自动修复、重新格式化或强制卸载。Finder 的 AppleDouble 元数据可能在 NTFS 上留下 `._` 文件。POSIX 权限由挂载参数呈现，文件拷贝无需把 macOS 的权限位写入 Windows ACL。
 

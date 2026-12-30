@@ -67,7 +67,9 @@ if [[ "$sign_extension" == 1 ]]; then
         "$stage/extension.entitlements"
 fi
 
-xcrun swiftc "${swift_flags[@]}" App/NTFSDarwinApp.swift -o "$app/Contents/MacOS/NTFSDarwin"
+xcrun clang -target "$target" -isysroot "$sdk" -c App/AuthorizationBridge.c -o "$stage/AuthorizationBridge.o"
+xcrun swiftc "${swift_flags[@]}" -import-objc-header App/AuthorizationBridge.h \
+    App/*.swift "$stage/AuthorizationBridge.o" -o "$app/Contents/MacOS/NTFSDarwin"
 
 objects=()
 for source in NTFSExtension/Bridge/*.c; do

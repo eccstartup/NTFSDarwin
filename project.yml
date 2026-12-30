@@ -55,6 +55,8 @@ targets:
       - path: App
         includes:
           - "**/*.swift"
+          - "AuthorizationBridge.c"
+          - "AuthorizationBridge.h"
       - path: App/Resources/AppIcon.icns
         buildPhase: resources
     dependencies:
@@ -70,6 +72,7 @@ targets:
         PRODUCT_NAME: NTFSDarwin
         PRODUCT_BUNDLE_IDENTIFIER: io.github.eccstartup.NTFSDarwin
         INFOPLIST_FILE: App/Info.plist
+        SWIFT_OBJC_BRIDGING_HEADER: App/AuthorizationBridge.h
         GENERATE_INFOPLIST_FILE: NO
         LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/../Frameworks"
         ENABLE_PREVIEWS: YES

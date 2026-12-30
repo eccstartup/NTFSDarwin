@@ -5,9 +5,12 @@ cd "$(dirname "$0")/.."
 app="build/Preview/NTFS-Darwin.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" build/module-cache
 cp App/Resources/AppIcon.icns "$app/Contents/Resources/"
+xcrun clang -target arm64-apple-macosx26.0 -isysroot "$(xcrun --show-sdk-path)" \
+    -c App/AuthorizationBridge.c -o build/AuthorizationBridge.o
 xcrun swiftc -swift-version 6 -parse-as-library -target arm64-apple-macosx26.0 \
     -sdk "$(xcrun --show-sdk-path)" -module-cache-path build/module-cache \
-    App/NTFSDarwinApp.swift -o "$app/Contents/MacOS/NTFSDarwin"
+    -import-objc-header App/AuthorizationBridge.h \
+    App/*.swift build/AuthorizationBridge.o -o "$app/Contents/MacOS/NTFSDarwin"
 sed -e 's/$(EXECUTABLE_NAME)/NTFSDarwin/g' \
     -e 's/$(PRODUCT_BUNDLE_IDENTIFIER)/io.github.eccstartup.NTFSDarwin.preview/g' \
     -e 's/$(PRODUCT_NAME)/NTFSDarwin/g' -e 's/$(PRODUCT_BUNDLE_PACKAGE_TYPE)/APPL/g' \

@@ -11,7 +11,7 @@ ditto build/Preview/NTFS-Darwin.app "$app"
 plutil -replace CFBundleIdentifier -string io.github.eccstartup.NTFSDarwin "$app/Contents/Info.plist"
 
 resources="$app/Contents/Resources"
-cp NFS/NTFS-Darwin.command build/NFS/ntfsdarwin-nfs "$resources/"
+cp NFS/ntfsdarwin-admin build/NFS/ntfsdarwin-nfs "$resources/"
 cp build/NFS/*-LICENSE.txt build/NFS/*-NOTICE.txt build/NFS/*-COPYING.txt "$resources/"
 codesign --force --sign - "$resources/ntfsdarwin-nfs"
 codesign --force --sign - "$app"

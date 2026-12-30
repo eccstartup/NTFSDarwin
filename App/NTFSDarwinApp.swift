@@ -20,6 +20,11 @@ private struct Volume: Identifiable {
             device.contains("/openmacfuse.") && device.contains("/s>:/NTFS-Darwin-")
     }
     var usesDarwin: Bool { fileSystem == "ntfsdarwin" || usesLocalNFS }
+    var nfsPartition: String? {
+        guard usesLocalNFS, path.hasPrefix("/Volumes/NTFS-Darwin-") else { return nil }
+        let id = String(path.dropFirst("/Volumes/NTFS-Darwin-".count))
+        return id.wholeMatch(of: /disk[0-9]+s[0-9]+/) == nil ? nil : id
+    }
     var usedFraction: Double { total == 0 ? 0 : Double(total - min(total, available)) / Double(total) }
 }
 
@@ -27,14 +32,43 @@ private struct Volume: Identifiable {
 private final class VolumeMonitor: ObservableObject {
     @Published private(set) var volumes: [Volume] = []
     @Published private(set) var unmounting: String?
+    @Published private(set) var mounting: String?
+    @Published private(set) var externalVolumes: [ExternalNTFSVolume] = []
+    @Published private(set) var isScanning = false
+    @Published private(set) var scanError: String?
     @Published var error: String?
+    let nfsHelper = Bundle.main.url(forResource: "ntfsdarwin-admin", withExtension: nil)
     private let session = DASessionCreate(kCFAllocatorDefault)
+    var isBusy: Bool { unmounting != nil || mounting != nil }
+
+    var availableVolumes: [ExternalNTFSVolume] {
+        externalVolumes.filter { external in
+            !volumes.contains { $0.path == external.mountPath }
+        }
+    }
 
     init() {
         if let session { DASessionSetDispatchQueue(session, .main) }
     }
 
     func refresh() {
+        refreshMounted()
+        guard nfsHelper != nil, !isScanning else { return }
+        isScanning = true
+        Task {
+            defer { isScanning = false }
+            do {
+                externalVolumes = try await Task.detached(priority: .utility) {
+                    try NFSControl.externalVolumes()
+                }.value
+                scanError = nil
+            } catch {
+                scanError = error.localizedDescription
+            }
+        }
+    }
+
+    private func refreshMounted() {
         var entries: UnsafeMutablePointer<statfs>?
         let count = Int(getmntinfo(&entries, MNT_NOWAIT))
         guard let entries, count > 0 else { return }
@@ -54,7 +88,7 @@ private final class VolumeMonitor: ObservableObject {
     }
 
     func reveal(_ volume: Volume) {
-        refresh()
+        refreshMounted()
         guard volumes.contains(where: { $0.id == volume.id && $0.device == volume.device }) else {
             error = "该卷已卸载。"
             return
@@ -65,8 +99,17 @@ private final class VolumeMonitor: ObservableObject {
     }
 
     func unmount(_ volume: Volume) {
-        guard unmounting == nil else { return }
-        refresh()
+        guard !isBusy else { return }
+        refreshMounted()
+        guard volumes.contains(where: { $0.id == volume.id && $0.device == volume.device }) else {
+            error = "该卷已卸载。"
+            return
+        }
+        if let nfsHelper, let partition = volume.nfsPartition {
+            unmounting = volume.id
+            runNFSAction(helper: nfsHelper, arguments: ["unmount", partition, volume.device])
+            return
+        }
         guard volumes.contains(where: { $0.id == volume.id && $0.device == volume.device }),
               let session,
               let disk = volume.device.withCString({ DADiskCreateFromBSDName(kCFAllocatorDefault, session, $0) }) else {
@@ -92,6 +135,34 @@ private final class VolumeMonitor: ObservableObject {
         }, context)
     }
 
+    func mount(_ volume: ExternalNTFSVolume) {
+        guard !isBusy, let nfsHelper else { return }
+        refreshMounted()
+        guard !volumes.contains(where: { $0.path == volume.mountPath }) else { return }
+        mounting = volume.id
+        runNFSAction(helper: nfsHelper, arguments: [
+            "mount", volume.id, volume.fingerprint, String(getuid()), String(getgid())
+        ])
+    }
+
+    private func runNFSAction(helper: URL, arguments: [String]) {
+        error = nil
+        Task {
+            defer {
+                mounting = nil
+                unmounting = nil
+                refresh()
+            }
+            do {
+                try await Task.detached(priority: .userInitiated) {
+                    try NFSControl.run(helper: helper, arguments: arguments)
+                }.value
+            } catch {
+                self.error = error.localizedDescription
+            }
+        }
+    }
+
     private static func string<T>(from field: T) -> String {
         withUnsafeBytes(of: field) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
     }
@@ -112,7 +183,6 @@ struct NTFSDarwinApp: App {
 private struct VolumePanel: View {
     @ObservedObject var monitor: VolumeMonitor
     private let timer = Timer.publish(every: 2, on: .main, in: .common).autoconnect()
-    private let nfsMountTool = Bundle.main.url(forResource: "NTFS-Darwin", withExtension: "command")
     private let hasExtensionProfile = FileManager.default.fileExists(
         atPath: Bundle.main.bundleURL.appendingPathComponent(
             "Contents/Extensions/NTFSExtension.appex/Contents/embedded.provisionprofile"
@@ -131,31 +201,46 @@ private struct VolumePanel: View {
                 }
                 Text("NTFS-Darwin").font(.headline)
             }
-            if monitor.volumes.isEmpty {
+            if monitor.volumes.isEmpty && monitor.nfsHelper == nil {
                 Label("没有已挂载的 NTFS 卷", systemImage: "externaldrive.badge.xmark")
-                if nfsMountTool != nil {
-                    Text("连接 NTFS 移动硬盘后，选择「挂载或卸载」。")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                } else if hasExtensionProfile {
+                if hasExtensionProfile {
                     Text("启用文件系统扩展后，请安全弹出并重新连接测试盘。")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 }
-            } else {
+            } else if !monitor.volumes.isEmpty || !monitor.availableVolumes.isEmpty {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
                         ForEach(monitor.volumes) { volume in
                             volumeRow(volume)
                         }
+                        ForEach(monitor.availableVolumes) { volume in
+                            HStack {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Label(volume.name, systemImage: "externaldrive")
+                                        .lineLimit(1)
+                                    Text(volume.id).font(.caption).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Button(monitor.mounting == volume.id ? "正在挂载…" : "读写挂载") {
+                                    monitor.mount(volume)
+                                }
+                                .disabled(monitor.isBusy)
+                            }
+                        }
                     }
                 }
                 .frame(maxHeight: 330)
+            } else if let scanError = monitor.scanError {
+                Label(scanError, systemImage: "exclamationmark.circle")
+            } else {
+                Label("接入 NTFS 移动硬盘后即可选择读写挂载。", systemImage: "externaldrive.badge.xmark")
+                    .foregroundStyle(.secondary)
             }
             if let error = monitor.error {
                 Text(error).font(.callout).foregroundStyle(.red)
             }
-            if nfsMountTool == nil && !hasExtensionProfile {
+            if monitor.nfsHelper == nil && !hasExtensionProfile {
                 Label("当前构建缺少 FSKit 签名描述文件。安装已签名版后才能启用 NTFS-Darwin 扩展。",
                       systemImage: "info.circle")
                     .font(.callout)
@@ -163,12 +248,9 @@ private struct VolumePanel: View {
             }
             Divider()
             HStack {
-                if let nfsMountTool {
-                    Button("挂载或卸载", systemImage: "externaldrive") {
-                        if !NSWorkspace.shared.open(nfsMountTool) {
-                            monitor.error = "无法打开终端挂载工具。"
-                        }
-                    }
+                if monitor.nfsHelper != nil {
+                    Button("刷新", systemImage: "arrow.clockwise") { monitor.refresh() }
+                        .disabled(monitor.isScanning)
                 } else if hasExtensionProfile {
                     Button("扩展设置", systemImage: "gearshape") {
                         if let url = URL(string: "x-apple.systempreferences:com.apple.LoginItems-Settings.extension") {
@@ -201,11 +283,11 @@ private struct VolumePanel: View {
             HStack {
                 Button("在 Finder 中打开") { monitor.reveal(volume) }
                 Spacer()
-                if !volume.usesLocalNFS {
+                if !volume.usesLocalNFS || volume.nfsPartition != nil {
                     Button(monitor.unmounting == volume.id ? "正在卸载…" : "卸载卷") {
                         monitor.unmount(volume)
                     }
-                    .disabled(monitor.unmounting != nil)
+                    .disabled(monitor.isBusy)
                 }
             }
         }

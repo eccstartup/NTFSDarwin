@@ -1,0 +1,73 @@
+#!/bin/bash -p
+# SPDX-License-Identifier: GPL-2.0-or-later
+set -euo pipefail
+export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+exec 2>&1
+
+fail() { printf '%s\n' "$*"; exit 1; }
+[[ "$EUID" == 0 ]] || fail "需要 macOS 管理员授权。"
+[[ $# -ge 2 ]] || fail "缺少操作和分区标识。"
+action="$1"
+part="$2"
+[[ "$part" =~ ^disk[0-9]+s[0-9]+$ ]] || fail "无效的磁盘分区。"
+label="NTFS-Darwin-$part"
+mount_point="/Volumes/$label"
+
+read_field() { /usr/bin/plutil -extract "$1" raw -o - - 2>/dev/null; }
+
+is_our_mount() {
+    /sbin/mount | /usr/bin/awk -v label="$label" -v path="$mount_point" -v expected="${1:-}" '
+        $1 ~ /^<.*\/openmacfuse\.[[:alnum:]]+\/s>:\// &&
+        substr($1, length($1) - length(label)) == "/" label &&
+        $2 == "on" && $3 == path && $4 ~ /^\(nfs[,)]/ &&
+        (expected == "" || $1 == expected) { found = 1 }
+        END { exit !found }
+    '
+}
+
+if [[ "$action" == unmount && $# == 3 ]]; then
+    [[ -n "$3" ]] && is_our_mount "$3" || fail "挂载已消失或发生变化，请刷新后重试。"
+    /sbin/umount "$mount_point" || fail "卸载失败。请关闭正在使用此卷的文件后重试。"
+    /bin/rmdir "$mount_point" 2>/dev/null || true
+    printf '%s\n' NTFSDARWIN_OK
+    exit 0
+fi
+
+[[ "$action" == mount && $# == 5 ]] || fail "无效的挂载请求。"
+expected="$3"
+uid="$4"
+gid="$5"
+[[ -n "$expected" && "$uid" =~ ^[1-9][0-9]*$ && "$gid" =~ ^[0-9]+$ ]] || fail "无效的设备或用户信息。"
+driver="$(cd -P "$(dirname "$0")" && pwd)/ntfsdarwin-nfs"
+[[ -x "$driver" ]] || fail "找不到内置的 NTFS 驱动。"
+
+verify_device() {
+    local info kind key current=""
+    /usr/sbin/diskutil list external physical |
+        /usr/bin/awk -v disk="$part" '$NF == disk { found = 1 } END { exit !found }' ||
+        fail "该分区不属于当前连接的外接物理盘。"
+    info="$(/usr/sbin/diskutil info -plist "$part")" || fail "无法读取分区信息。"
+    kind="$(printf '%s' "$info" | read_field FilesystemType || true)"
+    case "$(printf '%s' "$kind" | /usr/bin/tr '[:upper:]' '[:lower:]')" in
+        *ntfs*) ;;
+        *) fail "系统没有识别出该分区是 NTFS。";;
+    esac
+    for key in DiskUUID VolumeUUID DeviceTreePath; do
+        current="$(printf '%s' "$info" | read_field "$key" || true)"
+        if [[ -n "$current" ]]; then break; fi
+    done
+    [[ "$current" == "$expected" ]] || fail "磁盘已更换，请在菜单栏中重新选择。"
+}
+
+verify_device
+[[ ! -e "$mount_point" && ! -L "$mount_point" ]] || fail "挂载点已存在。请先卸载已有卷。"
+/usr/sbin/diskutil unmount "$part" || fail "无法卸载原卷。请先关闭正在使用此卷的文件。"
+verify_device
+/bin/mkdir -m 0755 "$mount_point"
+trap 'if ! is_our_mount; then /bin/rmdir "$mount_point" 2>/dev/null || true; fi' EXIT
+
+opts="rw,norecover,windows_names,no_def_opts,silent,nosuid,nodev,noexec,openmacfuse_xattr=appledouble,openmacfuse_adclean=0,volname=$label,uid=$uid,gid=$gid,umask=077"
+/usr/bin/env -i PATH=/usr/bin:/bin:/usr/sbin:/sbin OPENMACFUSE_TRANSPORT=unix \
+    "$driver" "/dev/r$part" "$mount_point" -o "$opts"
+is_our_mount || fail "没有找到已挂载的 NTFS 卷。"
+printf '%s\n' NTFSDARWIN_OK
